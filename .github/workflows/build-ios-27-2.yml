@@ -52,13 +52,16 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           if [[ -d ".sdk/$SDK_NAME" ]]; then
-            sdk="$GITHUB_WORKSPACE/.sdk/$SDK_NAME"
+            sdk="$(xcrun --sdk iphoneos --show-sdk-platform-path)/Developer/SDKs/$SDK_NAME"
+            if [[ ! -e "$sdk" ]]; then
+              sudo ln -s "$GITHUB_WORKSPACE/.sdk/$SDK_NAME" "$sdk"
+            fi
           else
             sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
           fi
           test "$(plutil -extract CanonicalName raw -o - "$sdk/SDKSettings.json")" = iphoneos27.2
           echo "Building with $sdk"
-          echo "IOS_SDK=$sdk" >> "$GITHUB_ENV"
+          xcodebuild -showsdks | grep iphoneos27.2
 
       - name: Build the development framework for iPhone
         shell: bash
@@ -66,7 +69,7 @@ jobs:
           set -euo pipefail
           xcodebuild -project FLEX.xcodeproj -scheme FLEX \
             -configuration Debug -destination 'generic/platform=iOS' \
-            -sdk "$IOS_SDK" -derivedDataPath "$RUNNER_TEMP/FLEX-build" \
+            -sdk iphoneos27.2 -derivedDataPath "$RUNNER_TEMP/FLEX-build" \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CLANG_ENABLE_EXPLICIT_MODULES=NO MACH_O_TYPE=mh_dylib \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
