@@ -1,0 +1,89 @@
+name: fleXD iOS 27.2
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, build/ios-27.2]
+    paths:
+      - 'Classes/**'
+      - 'FLEX.xcodeproj/**'
+      - '.github/workflows/build-ios-27-2.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flexd-ios-27-2-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Verify iPhoneOS SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 27.2
+
+      - name: Build the development framework for iPhone
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project FLEX.xcodeproj -scheme FLEX \
+            -configuration Debug -destination 'generic/platform=iOS' \
+            -sdk iphoneos27.2 -derivedDataPath "$RUNNER_TEMP/FLEX-build" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO MACH_O_TYPE=mh_dylib \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
+            -quiet build
+
+      - name: Verify and package the framework and library
+        shell: bash
+        run: |
+          set -euo pipefail
+          products="$RUNNER_TEMP/FLEX-build/Build/Products/Debug-iphoneos"
+          framework="$products/FLEX.framework"
+          output="$RUNNER_TEMP/flexd-output"
+          mkdir -p "$output"
+          test -s "$framework/FLEX"
+          ditto -c -k --keepParent "$framework" "$output/FLEX.framework.zip"
+          cp "$framework/FLEX" "$output/fleXD.dylib"
+          xcrun install_name_tool -id '@rpath/fleXD.dylib' "$output/fleXD.dylib"
+          cp LICENSE "$output/LICENSE"
+          if test -d "$products/FLEX.framework.dSYM"; then
+            ditto -c -k --keepParent "$products/FLEX.framework.dSYM" "$output/FLEX.framework.dSYM.zip"
+          fi
+          cd "$output"
+          for binary in "$framework/FLEX" fleXD.dylib; do
+            test "$(xcrun lipo -archs "$binary")" = arm64
+            xcrun otool -hv "$binary" | grep -w DYLIB
+            xcrun vtool -show-build "$binary" | tee -a build-info.txt
+            xcrun vtool -show-build "$binary" | grep -Eq 'sdk[[:space:]]+27\.2(\.0)?[[:space:]]*$'
+            xcrun vtool -show-build "$binary" | grep -Eq 'platform[[:space:]]+IOS[[:space:]]*$'
+          done
+          xcrun otool -D fleXD.dylib | grep -Fx '@rpath/fleXD.dylib'
+          xcrun otool -L fleXD.dylib >> build-info.txt
+          xcrun dwarfdump --uuid fleXD.dylib >> build-info.txt
+          xcodebuild -version >> build-info.txt
+          echo "$GITHUB_SHA" >> build-info.txt
+          shasum -a 256 *.zip *.dylib LICENSE build-info.txt > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload development binaries
+        uses: actions/upload-artifact@v6
+        with:
+          name: fleXD-iPhoneOS27.2-arm64
+          path: ${{ runner.temp }}/flexd-output/
+          if-no-files-found: error
+          retention-days: 30
