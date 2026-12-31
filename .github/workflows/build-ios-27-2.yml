@@ -67,9 +67,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -project FLEX.xcodeproj -scheme FLEX \
-            -configuration Debug -destination 'generic/platform=iOS' \
-            -sdk iphoneos27.2 -derivedDataPath "$RUNNER_TEMP/FLEX-build" \
+          xcodebuild -project FLEX.xcodeproj -target FLEX \
+            -configuration Debug -sdk iphoneos27.2 \
+            OBJROOT="$RUNNER_TEMP/FLEX-intermediates" \
+            SYMROOT="$RUNNER_TEMP/FLEX-build" CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/FLEX-products" \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CLANG_ENABLE_EXPLICIT_MODULES=NO MACH_O_TYPE=mh_dylib \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
@@ -79,7 +80,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          products="$RUNNER_TEMP/FLEX-build/Build/Products/Debug-iphoneos"
+          products="$RUNNER_TEMP/FLEX-products"
           framework="$products/FLEX.framework"
           output="$RUNNER_TEMP/flexd-output"
           mkdir -p "$output"
