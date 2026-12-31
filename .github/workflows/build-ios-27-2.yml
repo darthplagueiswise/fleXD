@@ -1,6 +1,11 @@
 name: fleXD iOS 27.2
 on:
   workflow_dispatch:
+    inputs:
+      native_xcode:
+        description: Use the Xcode 27.2 image instead of a separately pinned SDK
+        type: boolean
+        default: true
   push:
     branches: [main, build/ios-27.2]
     paths:
@@ -12,19 +17,33 @@ permissions:
   contents: read
 
 concurrency:
-  group: flexd-ios-27-2-${{ github.ref }}
+  group: flexd-sdk-27-2-${{ github.ref }}-${{ inputs.native_xcode || false }}
   cancel-in-progress: true
 
 jobs:
   build:
-    runs-on: xcode-27
+    runs-on: ${{ inputs.native_xcode && 'xcode-27' || 'macos-latest' }}
     timeout-minutes: 20
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      SDK_NAME: iPhoneOS27.2.sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
+          persist-credentials: false
+
+      - name: Select Xcode 27.2
+        if: inputs.native_xcode
+        run: echo 'DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer' >> "$GITHUB_ENV"
+
+      - name: Checkout pinned iOS SDK
+        if: ${{ !inputs.native_xcode }}
+        uses: actions/checkout@v6
+        with:
+          repository: xybp888/iOS-SDKs
+          ref: 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
+          sparse-checkout: iPhoneOS27.2.sdk
+          path: .sdk
           persist-credentials: false
 
       - name: Verify iPhoneOS SDK
@@ -32,8 +51,14 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-path
-          test "$(xcrun --sdk iphoneos --show-sdk-version)" = 27.2
+          if [[ -d ".sdk/$SDK_NAME" ]]; then
+            sdk="$GITHUB_WORKSPACE/.sdk/$SDK_NAME"
+          else
+            sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          fi
+          test "$(plutil -extract CanonicalName raw -o - "$sdk/SDKSettings.json")" = iphoneos27.2
+          echo "Building with $sdk"
+          echo "IOS_SDK=$sdk" >> "$GITHUB_ENV"
 
       - name: Build the development framework for iPhone
         shell: bash
@@ -41,8 +66,8 @@ jobs:
           set -euo pipefail
           xcodebuild -project FLEX.xcodeproj -scheme FLEX \
             -configuration Debug -destination 'generic/platform=iOS' \
-            -sdk iphoneos27.2 -derivedDataPath "$RUNNER_TEMP/FLEX-build" \
-            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO MACH_O_TYPE=mh_dylib \
+            -sdk "$IOS_SDK" -derivedDataPath "$RUNNER_TEMP/FLEX-build" \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CLANG_ENABLE_EXPLICIT_MODULES=NO MACH_O_TYPE=mh_dylib \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
             -quiet build
