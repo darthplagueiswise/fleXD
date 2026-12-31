@@ -46,6 +46,30 @@ jobs:
           path: .sdk
           persist-credentials: false
 
+      - name: Prepare ARM64 text stubs for the Xcode 26 linker
+        if: ${{ !inputs.native_xcode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only touch the temporary sparse checkout, never an installed SDK.
+          # ld on Xcode 26 cannot parse the unrelated arm64e.x1 target.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root = Path(".sdk", os.environ["SDK_NAME"]).resolve(strict=True)
+          changes = 0
+          for f in root.rglob("*.tbd"):
+              if f.is_symlink() or not f.resolve().is_relative_to(root):
+                  continue
+              data = f.read_bytes()
+              trimmed = data.replace(b"arm64-ios, arm64e-ios, arm64e.x1-ios ]",
+                                     b"arm64-ios, arm64e-ios ]")
+              if trimmed != data:
+                  f.write_bytes(trimmed)
+                  changes += 1
+          print(f"Prepared {changes} TAPI stubs for arm64")
+          PY
+
       - name: Verify iPhoneOS SDK
         shell: bash
         run: |
