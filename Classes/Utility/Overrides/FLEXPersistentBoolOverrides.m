@@ -118,4 +118,12 @@ static NSString *FLEXOverrideKey(Class cls, SEL sel, BOOL isInstance) {
     return YES;
 }
 
++ (NSArray<NSString *> *)allOverrideKeys {
+    return [self storedOverrides].allKeys;
+}
+
++ (void)clearAll {
+    [self saveOverrides:@{}];
+}
+
 @end

@@ -28,6 +28,12 @@ NS_ASSUME_NONNULL_BEGIN
    isInstanceMethod:(BOOL)isInstance
               error:(NSError * _Nullable * _Nullable)error;
 
+/// All currently saved override keys (format: ClassName-selector or ClassName+selector).
++ (NSArray<NSString *> *)allOverrideKeys;
+
+/// Remove every override and clear the store.
++ (void)clearAll;
+
 @end
 
 NS_ASSUME_NONNULL_END

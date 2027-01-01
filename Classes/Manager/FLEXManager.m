@@ -34,6 +34,7 @@
 
 #import "FLEXManager.h"
 #import "FLEXPersistentBoolOverrides.h"
+#import "FLEXBoolOverridesViewController.h"
 #import "FLEXManager+Extensibility.h"
 #import "FLEXUtility.h"
 #import "FLEXExplorerViewController.h"
@@ -77,6 +78,12 @@
     if (self) {
         _userGlobalEntries = [NSMutableArray new];
         _customContentTypeViewers = [NSMutableDictionary new];
+
+        // Persistent BOOL overrides list
+        [self registerGlobalEntryWithName:@"BOOL Overrides"
+                 viewControllerFutureBlock:^UIViewController *{
+            return [FLEXBoolOverridesViewController new];
+        }];
     }
     return self;
 }
