@@ -470,7 +470,9 @@ static BOOL FLEXMetadataIsPromoted(Class cls, NSString *kind, NSString *name) {
 
 @end
 
-
+#pragma mark - Reflex
+@implementation FLEXObjectExplorer (Reflex)
+static BOOL _reflexAvailable = NO;
 
 - (NSArray *)rawMetadataForCurrentScopeKind:(NSString *)kind {
     if (self.classScope < 0 || self.classScope >= (NSInteger)self.classHierarchyClasses.count) {
@@ -485,10 +487,6 @@ static BOOL FLEXMetadataIsPromoted(Class cls, NSString *kind, NSString *name) {
     if ([kind isEqualToString:@"classMethods"]) return mirror.classMethods ?: @[];
     return @[];
 }
-
-#pragma mark - Reflex
-@implementation FLEXObjectExplorer (Reflex)
-static BOOL _reflexAvailable = NO;
 
 + (BOOL)reflexAvailable { return _reflexAvailable; }
 + (void)setReflexAvailable:(BOOL)enable { _reflexAvailable = enable; }
