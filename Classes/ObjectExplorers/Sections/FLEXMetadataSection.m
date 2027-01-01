@@ -41,6 +41,7 @@
 #import "FLEXPersistentBoolOverrides.h"
 #import "FLEXMethod.h"
 #import "FLEXProperty.h"
+#import "FLEXPropertyAttributes.h"
 #import "FLEXIvar.h"
 #import "NSArray+FLEX.h"
 #import "FLEXRuntime+UIKitHelpers.h"
