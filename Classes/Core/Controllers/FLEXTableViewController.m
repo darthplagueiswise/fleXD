@@ -414,12 +414,13 @@ CGFloat const kFLEXDebounceForExpensiveIO = 0.5;
 }
 
 - (void)layoutTableHeaderIfNeeded {
-    if (!self.tableHeaderContainer || !self.showsCarousel) {
+    if (!self.tableHeaderContainer) {
         self.tableView.tableHeaderView = self.tableView.tableHeaderView;
         return;
     }
 
     CGFloat width = self.tableView.bounds.size.width;
+    if (width <= 0) return;
     self.tableHeaderContainerLastWidth = width;
 
     CGFloat yOffset = 0;
@@ -433,11 +434,15 @@ CGFloat const kFLEXDebounceForExpensiveIO = 0.5;
         }
     }
 
-    CGFloat carouselHeight = self.carousel.intrinsicContentSize.height;
-    self.carousel.frame = CGRectMake(0, yOffset, width, carouselHeight);
+    if (self.showsCarousel && self.carousel) {
+        CGFloat carouselHeight = self.carousel.intrinsicContentSize.height;
+        self.carousel.frame = CGRectMake(0, yOffset, width, carouselHeight);
+        yOffset += carouselHeight;
+    }
 
     CGRect containerFrame = self.tableHeaderContainer.frame;
-    containerFrame.size.height = yOffset + carouselHeight;
+    containerFrame.size.width = width;
+    containerFrame.size.height = MAX(yOffset, 44);
     self.tableHeaderContainer.frame = containerFrame;
 
     self.tableView.tableHeaderView = self.tableView.tableHeaderView;
@@ -476,14 +481,19 @@ CGFloat const kFLEXDebounceForExpensiveIO = 0.5;
             // UIKit switches between Liquid Glass (locked) and a plain style (scrollable)
             // during the hidesSearchBarWhenScrolling transition, causing a visible flash.
             // Embedding it in content avoids this entirely.
-            //
-            // If the container isn't set up yet (carousel added after search bar),
-            // addCarousel: will pick it up when it runs.
             [self configureEmbeddedSearchBar:controller.searchBar];
-            if (self.tableHeaderContainer) {
-                [self.tableHeaderContainer addSubview:controller.searchBar];
-                [self layoutTableHeaderIfNeeded];
+
+            if (!self.tableHeaderContainer) {
+                // Create a header container just for the search bar when there is no carousel
+                UIView *container = [UIView new];
+                self.tableHeaderContainer = container;
+                self.tableView.tableHeaderView = container;
             }
+
+            if (controller.searchBar.superview != self.tableHeaderContainer) {
+                [self.tableHeaderContainer addSubview:controller.searchBar];
+            }
+            [self layoutTableHeaderIfNeeded];
             return;
         }
     }
