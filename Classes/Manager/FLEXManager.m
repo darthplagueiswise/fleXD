@@ -33,6 +33,8 @@
 //  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #import "FLEXManager.h"
+#import "FLEXPersistentBoolOverrides.h"
+#import "FLEXBoolOverridesViewController.h"
 #import "FLEXManager+Extensibility.h"
 #import "FLEXUtility.h"
 #import "FLEXExplorerViewController.h"
@@ -56,6 +58,10 @@
 
 @end
 
++ (void)load {
+    [FLEXPersistentBoolOverrides reapplyAll];
+}
+
 @implementation FLEXManager
 
 + (instancetype)sharedManager {
@@ -72,6 +78,12 @@
     if (self) {
         _userGlobalEntries = [NSMutableArray new];
         _customContentTypeViewers = [NSMutableDictionary new];
+
+        // Persistent BOOL overrides list
+        [self registerGlobalEntryWithName:@"BOOL Overrides"
+                 viewControllerFutureBlock:^UIViewController *{
+            return [FLEXBoolOverridesViewController new];
+        }];
     }
     return self;
 }

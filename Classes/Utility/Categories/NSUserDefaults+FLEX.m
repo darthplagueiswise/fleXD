@@ -42,6 +42,7 @@ NSString * const kFLEXDefaultsHidePropertyMethodsKey = @"com.flipboard.FLEX.hide
 NSString * const kFLEXDefaultsHidePrivateMethodsKey = @"com.flipboard.FLEX.hide_private_or_namespaced_methods";
 NSString * const kFLEXDefaultsShowMethodOverridesKey = @"com.flipboard.FLEX.show_method_overrides";
 NSString * const kFLEXDefaultsHideVariablePreviewsKey = @"com.flipboard.FLEX.hide_variable_previews";
+NSString * const kFLEXDefaultsShowHiddenMetadataKey = @"com.flipboard.FLEX.show_hidden_metadata";
 NSString * const kFLEXDefaultsNetworkObserverEnabledKey = @"com.flex.FLEXNetworkObserver.enableOnLaunch";
 NSString * const kFLEXDefaultsNotificationMonitorEnabledKey = @"com.flex.FLEXNotificationMonitor.enableOnLaunch";
 NSString * const kFLEXDefaultsNetworkObserverLastModeKey = @"com.flex.FLEXNetworkObserver.lastMode";
@@ -207,6 +208,18 @@ NSString * const kFLEXDefaultsRegisterJSONExplorerKey = @"com.flipboard.FLEX.vie
     [self setBool:show forKey:kFLEXDefaultsHidePrivateMethodsKey];
     [NSNotificationCenter.defaultCenter
      postNotificationName:kFLEXDefaultsHidePrivateMethodsKey
+        object:nil
+    ];
+}
+
+- (BOOL)flex_explorerShowsHiddenMetadata {
+    return [self boolForKey:kFLEXDefaultsShowHiddenMetadataKey];
+}
+
+- (void)setFlex_explorerShowsHiddenMetadata:(BOOL)show {
+    [self setBool:show forKey:kFLEXDefaultsShowHiddenMetadataKey];
+    [NSNotificationCenter.defaultCenter
+        postNotificationName:kFLEXDefaultsShowHiddenMetadataKey
         object:nil
     ];
 }

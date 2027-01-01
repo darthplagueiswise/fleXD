@@ -73,6 +73,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// For example, `properties` returns the properties of the selected class scope,
 /// while `allProperties` contains one array per class in the hierarchy.
 @property (nonatomic) NSInteger classScope;
+
 @property (nonatomic, readonly) NSArray<NSArray<FLEXProperty *> *> *allProperties;
 @property (nonatomic, readonly) NSArray<FLEXProperty *> *properties;
 @property (nonatomic, readonly) NSArray<NSArray<FLEXProperty *> *> *allClassProperties;

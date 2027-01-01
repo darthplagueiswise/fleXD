@@ -192,6 +192,13 @@
     BOOL hidePrivateMethods = defaults.flex_explorerHidesPrivateMethods;
     BOOL showMethodOverrides = defaults.flex_explorerShowsMethodOverrides;
 
+    // Persistent "Show Hidden" preference overrides the individual hide flags
+    if (defaults.flex_explorerShowsHiddenMetadata) {
+        hideBackingIvars = NO;
+        hidePropertyMethods = NO;
+        hidePrivateMethods = NO;
+    }
+
     NSMutableArray<NSArray<FLEXProperty *> *> *allProperties = [NSMutableArray new];
     NSMutableArray<NSArray<FLEXProperty *> *> *allClassProps = [NSMutableArray new];
     NSMutableArray<NSArray<FLEXMethod *> *> *allMethods = [NSMutableArray new];

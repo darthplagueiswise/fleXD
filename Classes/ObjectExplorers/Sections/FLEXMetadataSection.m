@@ -38,6 +38,9 @@
 #import "FLEXObjectExplorerFactory.h"
 #import "FLEXFieldEditorViewController.h"
 #import "FLEXMethodCallingViewController.h"
+#import "FLEXPersistentBoolOverrides.h"
+#import "FLEXMethod.h"
+#import "FLEXProperty.h"
 #import "FLEXIvar.h"
 #import "NSArray+FLEX.h"
 #import "FLEXRuntime+UIKitHelpers.h"
@@ -213,6 +216,92 @@
     cell.titleLabel.text = [self titleForRow:row];
     cell.subtitleLabel.text = [self subtitleForRow:row];
     cell.accessoryType = [self accessoryTypeForRow:row];
+    cell.accessoryView = nil;
+
+    id metadata = self.metadata[row];
+    id target = self.explorer.object;
+    Class cls = nil;
+    SEL sel = nil;
+    BOOL isInstance = YES;
+    BOOL isBool = NO;
+
+    if ([metadata isKindOfClass:[FLEXMethod class]]) {
+        FLEXMethod *method = metadata;
+        if (method.numberOfArguments == 2) {
+            const char *ret = method.returnType;
+            isBool = ret && (ret[0] == 'B' || ret[0] == 'c' || ret[0] == 'C');
+            if (isBool) {
+                cls = method.isInstanceMethod ? [target class] : (object_isClass(target) ? target : [target class]);
+                sel = method.selector;
+                isInstance = method.isInstanceMethod;
+            }
+        }
+    } else if ([metadata isKindOfClass:[FLEXProperty class]]) {
+        FLEXProperty *prop = metadata;
+        const char *enc = prop.attributes.typeEncoding.UTF8String;
+        isBool = enc && (enc[0] == 'B' || enc[0] == 'c' || enc[0] == 'C');
+        if (isBool && prop.likelyGetterExists) {
+            cls = prop.isClassProperty ? (object_isClass(target) ? target : [target class]) : [target class];
+            sel = prop.likelyGetter;
+            isInstance = !prop.isClassProperty;
+        }
+    }
+
+    if (isBool && cls && sel) {
+        BOOL overridden = [FLEXPersistentBoolOverrides isOverriddenForClass:cls selector:sel isInstanceMethod:isInstance];
+        BOOL current = overridden;
+
+        if (!overridden && [target respondsToSelector:sel]) {
+            // Best-effort read of current value
+            NSMethodSignature *sig = [target methodSignatureForSelector:sel];
+            if (sig && sig.methodReturnLength <= sizeof(BOOL)) {
+                NSInvocation *inv = [NSInvocation invocationWithMethodSignature:sig];
+                inv.selector = sel;
+                [inv invokeWithTarget:target];
+                [inv getReturnValue:&current];
+            }
+        }
+
+        UISwitch *sw = [[UISwitch alloc] init];
+        sw.on = current;
+        if (overridden) {
+            sw.onTintColor = [UIColor systemOrangeColor];
+            cell.subtitleLabel.text = [cell.subtitleLabel.text stringByAppendingString:@" • override"];
+        }
+        sw.tag = row;
+        [sw addTarget:self action:@selector(boolSwitchChanged:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = sw;
+        cell.accessoryType = UITableViewCellAccessoryNone;
+    }
+}
+
+- (void)boolSwitchChanged:(UISwitch *)sw {
+    NSInteger row = sw.tag;
+    if (row < 0 || row >= (NSInteger)self.metadata.count) return;
+
+    id metadata = self.metadata[row];
+    id target = self.explorer.object;
+    Class cls = nil;
+    SEL sel = nil;
+    BOOL isInstance = YES;
+
+    if ([metadata isKindOfClass:[FLEXMethod class]]) {
+        FLEXMethod *method = metadata;
+        cls = method.isInstanceMethod ? [target class] : (object_isClass(target) ? target : [target class]);
+        sel = method.selector;
+        isInstance = method.isInstanceMethod;
+    } else if ([metadata isKindOfClass:[FLEXProperty class]]) {
+        FLEXProperty *prop = metadata;
+        cls = prop.isClassProperty ? (object_isClass(target) ? target : [target class]) : [target class];
+        sel = prop.likelyGetter;
+        isInstance = !prop.isClassProperty;
+    }
+
+    if (!cls || !sel) return;
+
+    NSError *err = nil;
+    [FLEXPersistentBoolOverrides setForceYES:sw.on forClass:cls selector:sel isInstanceMethod:isInstance error:&err];
+    [self reloadData:YES];
 }
 
 - (NSString *)menuSubtitleForRow:(NSInteger)row {
@@ -244,6 +333,33 @@
             ] animated:YES];
         }
     ]];
+
+    // Long-press: remove override if one is active
+    Class cls = nil;
+    SEL sel = nil;
+    BOOL isInstance = YES;
+    if ([metadata isKindOfClass:[FLEXMethod class]]) {
+        FLEXMethod *method = metadata;
+        cls = method.isInstanceMethod ? [self.explorer.object class] : (object_isClass(self.explorer.object) ? self.explorer.object : [self.explorer.object class]);
+        sel = method.selector;
+        isInstance = method.isInstanceMethod;
+    } else if ([metadata isKindOfClass:[FLEXProperty class]]) {
+        FLEXProperty *prop = metadata;
+        cls = prop.isClassProperty ? (object_isClass(self.explorer.object) ? self.explorer.object : [self.explorer.object class]) : [self.explorer.object class];
+        sel = prop.likelyGetter;
+        isInstance = !prop.isClassProperty;
+    }
+    if (cls && sel && [FLEXPersistentBoolOverrides isOverriddenForClass:cls selector:sel isInstanceMethod:isInstance]) {
+        [menuItems addObject:[UIAction
+            actionWithTitle:@"Remove Override"
+            image:nil
+            identifier:nil
+            handler:^(__kindof UIAction *action) {
+                [FLEXPersistentBoolOverrides setForceYES:NO forClass:cls selector:sel isInstanceMethod:isInstance error:nil];
+                [self reloadData:YES];
+            }
+        ]];
+    }
     [menuItems addObjectsFromArray:[metadata
         additionalActionsWithTarget:self.explorer.object sender:sender
     ]];
