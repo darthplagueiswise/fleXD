@@ -101,6 +101,10 @@ extern NSString * const kFLEXDefaultsRegisterJSONExplorerKey;
 /// regardless of the individual hide preferences. Persists across launches.
 @property (nonatomic) BOOL flex_explorerShowsHiddenMetadata;
 
+/// Names of metadata that the user explicitly promoted from the hidden list.
+/// Key format: "ClassName|kind|name" (kind is properties/methods/ivars/etc.)
+@property (nonatomic, copy) NSSet<NSString *> *flex_promotedMetadata;
+
 /// Whether the object explorer shows which methods override a superclass implementation.
 @property (nonatomic) BOOL flex_explorerShowsMethodOverrides;
 

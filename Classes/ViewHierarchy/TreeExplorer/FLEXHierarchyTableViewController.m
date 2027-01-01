@@ -176,12 +176,18 @@ typedef NS_ENUM(NSUInteger, FLEXHierarchyScope) {
 #pragma mark Selection and Filtering Helpers
 
 - (void)trySelectCellForSelectedView {
+    if (!self.selectedView || !self.isViewLoaded) return;
+
     NSUInteger selectedViewIndex = [self.displayedViews indexOfObject:self.selectedView];
-    if (selectedViewIndex != NSNotFound) {
-        UITableViewScrollPosition scrollPosition = UITableViewScrollPositionMiddle;
-        NSIndexPath *selectedViewIndexPath = [NSIndexPath indexPathForRow:selectedViewIndex inSection:0];
-        [self.tableView selectRowAtIndexPath:selectedViewIndexPath animated:YES scrollPosition:scrollPosition];
-    }
+    if (selectedViewIndex == NSNotFound) return;
+
+    // The table may not have the new rows yet after a scope change.
+    // Selecting an out-of-bounds index crashes inside UITableView.
+    NSInteger rowCount = [self.tableView numberOfRowsInSection:0];
+    if (selectedViewIndex >= (NSUInteger)rowCount) return;
+
+    NSIndexPath *ip = [NSIndexPath indexPathForRow:selectedViewIndex inSection:0];
+    [self.tableView selectRowAtIndexPath:ip animated:NO scrollPosition:UITableViewScrollPositionNone];
 }
 
 - (void)updateDisplayedViews {
@@ -189,12 +195,19 @@ typedef NS_ENUM(NSUInteger, FLEXHierarchyScope) {
     if (self.showScopeBar) {
         if (self.selectedScope == FLEXHierarchyScopeViewsAtTap) {
             candidateViews = self.viewsAtTap;
-        } else if (self.selectedScope == FLEXHierarchyScopeFullHierarchy) {
+        } else if (self.selectedScope == FLEXHierarchyScopeHiddenOnly) {
+            // Informational list only: views that are hidden or effectively invisible.
+            // Does not unhide, select, or force any view into the hierarchy.
+            candidateViews = [self.allViews filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(UIView *v, NSDictionary *b) {
+                return v.isHidden || v.alpha < 0.01;
+            }]];
+        } else {
             candidateViews = self.allViews;
         }
     } else {
         candidateViews = self.allViews;
     }
+    if (!candidateViews) candidateViews = @[];
 
     if (self.searchText.length) {
         self.displayedViews = [candidateViews filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(UIView *candidateView, NSDictionary<NSString *, id> *bindings) {
@@ -228,8 +241,8 @@ typedef NS_ENUM(NSUInteger, FLEXHierarchyScope) {
 - (void)updateSearchResults:(NSString *)newText {
     [self updateDisplayedViews];
 
-    // If the search bar text field is active, don't scroll on selection because we may want
-    // to continue typing. Otherwise, scroll so that the selected cell is visible.
+    // Only re-select if the previously selected view is still in the filtered list.
+    // Never force a selection or scroll after a scope change that dropped it.
     if (!self.searchController.searchBar.isFirstResponder) {
         [self trySelectCellForSelectedView];
     }

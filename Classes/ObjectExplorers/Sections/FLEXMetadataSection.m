@@ -45,6 +45,8 @@
 #import "FLEXIvar.h"
 #import "NSArray+FLEX.h"
 #import "FLEXRuntime+UIKitHelpers.h"
+#import "FLEXColor.h"
+#import "NSUserDefaults+FLEX.h"
 
 @interface FLEXMetadataSection ()
 @property (nonatomic, readonly) FLEXObjectExplorer *explorer;
@@ -52,6 +54,8 @@
 @property (nonatomic, copy) NSArray<id<FLEXRuntimeMetadata>> *metadata;
 /// Unfiltered
 @property (nonatomic, copy) NSArray<id<FLEXRuntimeMetadata>> *allMetadata;
+/// Rows that exist on the class but are filtered out. Shown greyed, informational.
+@property (nonatomic, copy) NSArray<id<FLEXRuntimeMetadata>> *hiddenMetadata;
 @end
 
 @implementation FLEXMetadataSection
@@ -101,10 +105,12 @@
 #pragma mark - Overrides
 
 - (NSString *)titleForRow:(NSInteger)row {
+    if ([self isHiddenRow:row]) return [[self metadataForRow:row] name];
     return [self.metadata[row] description];
 }
 
 - (NSString *)subtitleForRow:(NSInteger)row {
+    if ([self isHiddenRow:row]) return @"hidden • tap to show";
     return [self.metadata[row] previewWithTarget:self.explorer.object];
 }
 
@@ -130,7 +136,7 @@
 }
 
 - (NSInteger)numberOfRows {
-    return self.metadata.count;
+    return self.metadata.count + self.hiddenMetadata.count;
 }
 
 - (void)setFilterText:(NSString *)filterText {
@@ -185,21 +191,50 @@
         ];
     }
 
+    // Rows that exist on this class but are not in the visible list.
+    // Informational only: shown greyed so the user can see what is hidden.
+    self.hiddenMetadata = [self computeHiddenMetadata];
+
     // Re-filter data
     self.filterText = self.filterText;
 }
 
 - (BOOL)canSelectRow:(NSInteger)row {
+    if ([self isHiddenRow:row]) return YES;
     UITableViewCellAccessoryType accessory = [self accessoryTypeForRow:row];
     return accessory == UITableViewCellAccessoryDisclosureIndicator ||
         accessory == UITableViewCellAccessoryDetailDisclosureButton;
 }
 
+- (void (^)(__kindof UIViewController *))didSelectRowAction:(NSInteger)row {
+    if (![self isHiddenRow:row]) return nil;
+
+    id metadata = [self metadataForRow:row];
+    NSString *name = [metadata respondsToSelector:@selector(name)] ? [metadata name] : nil;
+    NSString *kind = [self kindKey];
+    if (!name.length || !kind) return nil;
+
+    Class cls = self.explorer.classHierarchyClasses[self.explorer.classScope];
+    NSString *key = [NSString stringWithFormat:@"%@|%@|%@", NSStringFromClass(cls), kind, name];
+    NSMutableSet *set = [NSUserDefaults.standardUserDefaults.flex_promotedMetadata mutableCopy] ?: [NSMutableSet set];
+    [set addObject:key];
+    NSUserDefaults.standardUserDefaults.flex_promotedMetadata = set;
+
+    // Promote only. The row becomes a normal row on reload; we do not push a VC here.
+    return ^(UIViewController *host) {
+        if ([host respondsToSelector:@selector(fullyReloadData)]) {
+            [host performSelector:@selector(fullyReloadData)];
+        }
+    };
+}
+
 - (NSString *)reuseIdentifierForRow:(NSInteger)row {
+    if ([self isHiddenRow:row]) return kFLEXCodeFontCell;
     return [self.metadata[row] reuseIdentifierWithTarget:self.explorer.object] ?: kFLEXCodeFontCell;
 }
 
 - (UIViewController *)viewControllerToPushForRow:(NSInteger)row {
+    if ([self isHiddenRow:row]) return nil;
     return [self.metadata[row] viewerWithTarget:self.explorer.object];
 }
 
@@ -214,12 +249,22 @@
 }
 
 - (void)configureCell:(__kindof FLEXTableViewCell *)cell forRow:(NSInteger)row {
-    cell.titleLabel.text = [self titleForRow:row];
-    cell.subtitleLabel.text = [self subtitleForRow:row];
-    cell.accessoryType = [self accessoryTypeForRow:row];
+    BOOL hidden = [self isHiddenRow:row];
+    id metadata = [self metadataForRow:row];
+
+    cell.titleLabel.text = hidden ? [metadata name] : [self titleForRow:row];
+    cell.subtitleLabel.text = hidden ? @"hidden • tap to show" : [self subtitleForRow:row];
+    cell.accessoryType = hidden ? UITableViewCellAccessoryNone : [self accessoryTypeForRow:row];
     cell.accessoryView = nil;
 
-    id metadata = self.metadata[row];
+    if (hidden) {
+        cell.titleLabel.textColor = FLEXColor.mutedTextColor;
+        cell.subtitleLabel.textColor = FLEXColor.mutedTextColor;
+        return;
+    }
+    cell.titleLabel.textColor = FLEXColor.primaryTextColor;
+
+    
     id target = self.explorer.object;
     Class cls = nil;
     SEL sel = nil;

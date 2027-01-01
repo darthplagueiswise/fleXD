@@ -105,6 +105,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// You may disable it manually if needed.
 @property (nonatomic, class) BOOL reflexAvailable;
 
+
+/// Unfiltered metadata for the current class scope.
+/// Used to show rows that exist but are currently hidden by the explorer filters.
+- (NSArray *)rawMetadataForCurrentScopeKind:(NSString *)kind;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -40,6 +40,7 @@ NSString * const kFLEXDefaultsiOSPersistentOSLogKey = @"com.flipborad.flex.enabl
 NSString * const kFLEXDefaultsHidePropertyIvarsKey = @"com.flipboard.FLEX.hide_property_ivars";
 NSString * const kFLEXDefaultsHidePropertyMethodsKey = @"com.flipboard.FLEX.hide_property_methods";
 NSString * const kFLEXDefaultsHidePrivateMethodsKey = @"com.flipboard.FLEX.hide_private_or_namespaced_methods";
+static NSString * const kFLEXDefaultsPromotedMetadataKey = @"com.flipboard.FLEX.promoted_metadata";
 NSString * const kFLEXDefaultsShowMethodOverridesKey = @"com.flipboard.FLEX.show_method_overrides";
 NSString * const kFLEXDefaultsHideVariablePreviewsKey = @"com.flipboard.FLEX.hide_variable_previews";
 NSString * const kFLEXDefaultsShowHiddenMetadataKey = @"com.flipboard.FLEX.show_hidden_metadata";
@@ -246,6 +247,16 @@ NSString * const kFLEXDefaultsRegisterJSONExplorerKey = @"com.flipboard.FLEX.vie
         postNotificationName:kFLEXDefaultsHideVariablePreviewsKey
         object:nil
     ];
+}
+
+
+- (NSSet<NSString *> *)flex_promotedMetadata {
+    NSArray *arr = [self arrayForKey:kFLEXDefaultsPromotedMetadataKey];
+    return arr ? [NSSet setWithArray:arr] : [NSSet set];
+}
+
+- (void)setFlex_promotedMetadata:(NSSet<NSString *> *)flex_promotedMetadata {
+    [self setObject:flex_promotedMetadata.allObjects forKey:kFLEXDefaultsPromotedMetadataKey];
 }
 
 @end

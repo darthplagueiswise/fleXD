@@ -70,6 +70,26 @@
 @property (nonatomic, readonly) id<FLEXMirror> initialMirror;
 @end
 
+
+static BOOL FLEXMetadataIsPromoted(Class cls, NSString *kind, NSString *name) {
+    if (!cls || !kind.length || !name.length) return NO;
+    NSSet *set = NSUserDefaults.standardUserDefaults.flex_promotedMetadata;
+    NSString *base = NSStringFromClass(cls);
+    // Check the given kind and the class-side counterpart, since some
+    // filter blocks are shared between instance and class metadata.
+    NSString *key = [NSString stringWithFormat:@"%@|%@|%@", base, kind, name];
+    if ([set containsObject:key]) return YES;
+    if ([kind isEqualToString:@"methods"]) {
+        key = [NSString stringWithFormat:@"%@|classMethods|%@", base, name];
+        if ([set containsObject:key]) return YES;
+    }
+    if ([kind isEqualToString:@"properties"]) {
+        key = [NSString stringWithFormat:@"%@|classProperties|%@", base, name];
+        if ([set containsObject:key]) return YES;
+    }
+    return NO;
+}
+
 @implementation FLEXObjectExplorer
 
 + (void)initialize {
@@ -279,8 +299,10 @@
                 }];
             })];
 
-            // Remove ivars whose name is in the ivar names list
+            // Remove ivars whose name is in the ivar names list, unless promoted
+            Class cls = self.classHierarchyClasses[idx];
             return [list flex_filtered:^BOOL(FLEXIvar *ivar, NSUInteger idx) {
+                if (FLEXMetadataIsPromoted(cls, @"ivars", ivar.name)) return YES;
                 return ![ivarNames containsObject:ivar.name];
             }];
         }];
@@ -306,8 +328,10 @@
                 }];
             })];
 
-            // Remove methods whose name is in the property method names list
+            // Remove methods whose name is in the property method names list, unless promoted
+            Class cls = self.classHierarchyClasses[idx];
             return [list flex_filtered:^BOOL(FLEXMethod *method, NSUInteger idx) {
+                if (FLEXMetadataIsPromoted(cls, @"methods", method.selectorString)) return YES;
                 return ![methodNames containsObject:method.selectorString];
             }];
         }];
@@ -315,14 +339,18 @@
 
     if (hidePrivateMethods) {
         id methodMapBlock = ^id(NSArray<FLEXMethod *> *list, NSUInteger idx) {
-            // Remove methods which contain an underscore
+            // Remove methods which contain an underscore, unless promoted
+            Class cls = self.classHierarchyClasses[idx];
             return [list flex_filtered:^BOOL(FLEXMethod *method, NSUInteger idx) {
+                if (FLEXMetadataIsPromoted(cls, @"methods", method.selectorString)) return YES;
                 return ![method.selectorString containsString:@"_"];
             }];
         };
         id propertyMapBlock = ^id(NSArray<FLEXProperty *> *list, NSUInteger idx) {
-            // Remove methods which contain an underscore
+            // Remove properties which contain an underscore, unless promoted
+            Class cls = self.classHierarchyClasses[idx];
             return [list flex_filtered:^BOOL(FLEXProperty *prop, NSUInteger idx) {
+                if (FLEXMetadataIsPromoted(cls, @"properties", prop.name)) return YES;
                 return ![prop.name containsString:@"_"];
             }];
         };
@@ -442,6 +470,21 @@
 
 @end
 
+
+
+- (NSArray *)rawMetadataForCurrentScopeKind:(NSString *)kind {
+    if (self.classScope < 0 || self.classScope >= (NSInteger)self.classHierarchyClasses.count) {
+        return @[];
+    }
+    Class cls = self.classHierarchyClasses[self.classScope];
+    id<FLEXMirror> mirror = [self mirrorForClass:cls];
+    if ([kind isEqualToString:@"properties"]) return mirror.properties ?: @[];
+    if ([kind isEqualToString:@"classProperties"]) return mirror.classProperties ?: @[];
+    if ([kind isEqualToString:@"ivars"]) return mirror.ivars ?: @[];
+    if ([kind isEqualToString:@"methods"]) return mirror.methods ?: @[];
+    if ([kind isEqualToString:@"classMethods"]) return mirror.classMethods ?: @[];
+    return @[];
+}
 
 #pragma mark - Reflex
 @implementation FLEXObjectExplorer (Reflex)
