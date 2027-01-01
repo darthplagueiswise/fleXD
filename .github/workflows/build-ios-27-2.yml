@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ inputs.native_xcode && 'xcode-27' || 'macos-15' }}
+    runs-on: macos-latest
     timeout-minutes: 20
     env:
       SDK_NAME: iPhoneOS27.2.sdk
