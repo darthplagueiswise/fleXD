@@ -58,11 +58,11 @@
 
 @end
 
+@implementation FLEXManager
+
 + (void)load {
     [FLEXPersistentBoolOverrides reapplyAll];
 }
-
-@implementation FLEXManager
 
 + (instancetype)sharedManager {
     static FLEXManager *sharedManager = nil;
