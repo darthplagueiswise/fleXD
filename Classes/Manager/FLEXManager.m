@@ -33,6 +33,7 @@
 //  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #import "FLEXManager.h"
+#import "FLEXPersistentBoolOverrides.h"
 #import "FLEXManager+Extensibility.h"
 #import "FLEXUtility.h"
 #import "FLEXExplorerViewController.h"
@@ -55,6 +56,10 @@
 @property (nonatomic, copy, nullable) FLEXViewFilterPredicate skippedViewPredicate;
 
 @end
+
++ (void)load {
+    [FLEXPersistentBoolOverrides reapplyAll];
+}
 
 @implementation FLEXManager
 

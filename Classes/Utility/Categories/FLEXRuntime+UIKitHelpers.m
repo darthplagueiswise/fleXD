@@ -33,6 +33,7 @@
 //  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 #import "FLEXRuntime+UIKitHelpers.h"
+#import "FLEXPersistentBoolOverrides.h"
 #import "FLEXRuntimeUtility.h"
 #import "FLEXPropertyAttributes.h"
 #import "FLEXArgumentInputViewFactory.h"
@@ -427,6 +428,36 @@ FLEXObjectExplorerDefaultsImpl
 
 - (BOOL)isCallable {
     return self.signature != nil;
+}
+
+- (NSArray<UIAction *> *)additionalActionsWithTarget:(id)object sender:(UIViewController *)sender __IOS_AVAILABLE(13.0) {
+    // Only offer force-YES for zero-argument BOOL methods
+    if (self.numberOfArguments != 2) return nil;
+    const char *ret = self.returnType;
+    if (!ret || (ret[0] != 'B' && ret[0] != 'c' && ret[0] != 'C')) return nil;
+
+    Class cls = self.isInstanceMethod ? [object class] : (object_isClass(object) ? object : [object class]);
+    if (!cls) return nil;
+
+    BOOL currentlyForced = [FLEXPersistentBoolOverrides isOverriddenForClass:cls
+                                                                   selector:self.selector
+                                                           isInstanceMethod:self.isInstanceMethod];
+
+    NSString *title = currentlyForced ? @"Clear Force YES" : @"Force YES (persist)";
+    UIAction *action = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(UIAction *action) {
+        NSError *err = nil;
+        BOOL success = [FLEXPersistentBoolOverrides setForceYES:!currentlyForced
+                                                       forClass:cls
+                                                       selector:self.selector
+                                               isInstanceMethod:self.isInstanceMethod
+                                                          error:&err];
+        if (!success && err) {
+            // Best-effort feedback; FLEXAlert may not be imported here
+            NSLog(@"FLEX: failed to set BOOL override: %@", err);
+        }
+    }];
+
+    return @[action];
 }
 
 - (UIViewController *)viewerWithTarget:(id)object {
