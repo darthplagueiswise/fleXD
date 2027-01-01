@@ -45,6 +45,7 @@ extern NSString * const kFLEXDefaultsHidePropertyMethodsKey;
 extern NSString * const kFLEXDefaultsHidePrivateMethodsKey;
 extern NSString * const kFLEXDefaultsShowMethodOverridesKey;
 extern NSString * const kFLEXDefaultsHideVariablePreviewsKey;
+extern NSString * const kFLEXDefaultsShowHiddenMetadataKey;
 extern NSString * const kFLEXDefaultsNetworkObserverEnabledKey;
 extern NSString * const kFLEXDefaultsNetworkHostDenylistKey;
 extern NSString * const kFLEXDefaultsNotificationMonitorEnabledKey;
@@ -95,6 +96,10 @@ extern NSString * const kFLEXDefaultsRegisterJSONExplorerKey;
 
 /// Whether the object explorer hides methods whose names begin with an underscore.
 @property (nonatomic) BOOL flex_explorerHidesPrivateMethods;
+
+/// When YES, force-show private methods, property-backing ivars and methods
+/// regardless of the individual hide preferences. Persists across launches.
+@property (nonatomic) BOOL flex_explorerShowsHiddenMetadata;
 
 /// Whether the object explorer shows which methods override a superclass implementation.
 @property (nonatomic) BOOL flex_explorerShowsMethodOverrides;

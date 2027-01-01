@@ -44,7 +44,8 @@
 
 typedef NS_ENUM(NSUInteger, FLEXHierarchyScope) {
     FLEXHierarchyScopeFullHierarchy,
-    FLEXHierarchyScopeViewsAtTap
+    FLEXHierarchyScopeViewsAtTap,
+    FLEXHierarchyScopeHiddenOnly
 };
 
 @interface FLEXHierarchyTableViewController ()
@@ -115,7 +116,7 @@ typedef NS_ENUM(NSUInteger, FLEXHierarchyScope) {
     self.automaticallyShowsSearchBarCancelButton = NO;
     if (self.showScopeBar) {
         self.searchController.searchBar.showsScopeBar = YES;
-        self.searchController.searchBar.scopeButtonTitles = @[@"Full Hierarchy", @"Views at Tap"];
+        self.searchController.searchBar.scopeButtonTitles = @[@"Full Hierarchy", @"Views at Tap", @"Hidden Only"];
         self.selectedScope = FLEXHierarchyScopeViewsAtTap;
     }
 

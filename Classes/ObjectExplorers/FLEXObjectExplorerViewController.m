@@ -105,6 +105,7 @@
         kFLEXDefaultsHidePrivateMethodsKey,
         kFLEXDefaultsShowMethodOverridesKey,
         kFLEXDefaultsHideVariablePreviewsKey,
+        kFLEXDefaultsShowHiddenMetadataKey,
     ];
 }
 
@@ -138,7 +139,7 @@
             flex_itemWithImage:FLEXResources.moreIcon target:self action:@selector(moreButtonPressed:)
         ],
         [UIBarButtonItem
-            flex_itemWithTitle:@"Show Hidden"
+            flex_itemWithTitle:(NSUserDefaults.standardUserDefaults.flex_explorerShowsHiddenMetadata ? @"Hide Hidden" : @"Show Hidden")
             target:self
             action:@selector(toggleShowHiddenPressed:)
         ]
@@ -275,8 +276,9 @@
 }
 
 - (void)toggleShowHiddenPressed:(UIBarButtonItem *)sender {
-    self.explorer.forceShowHidden = !self.explorer.forceShowHidden;
-    sender.title = self.explorer.forceShowHidden ? @"Hide Hidden" : @"Show Hidden";
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    defaults.flex_explorerShowsHiddenMetadata = !defaults.flex_explorerShowsHiddenMetadata;
+    sender.title = defaults.flex_explorerShowsHiddenMetadata ? @"Hide Hidden" : @"Show Hidden";
     [self fullyReloadData];
 }
 

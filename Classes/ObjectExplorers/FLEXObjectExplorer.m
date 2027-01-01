@@ -192,8 +192,8 @@
     BOOL hidePrivateMethods = defaults.flex_explorerHidesPrivateMethods;
     BOOL showMethodOverrides = defaults.flex_explorerShowsMethodOverrides;
 
-    // Temporary override from the object explorer UI (e.g. "Show Hidden" toggle)
-    if (self.forceShowHidden) {
+    // Persistent "Show Hidden" preference overrides the individual hide flags
+    if (defaults.flex_explorerShowsHiddenMetadata) {
         hideBackingIvars = NO;
         hidePropertyMethods = NO;
         hidePrivateMethods = NO;
