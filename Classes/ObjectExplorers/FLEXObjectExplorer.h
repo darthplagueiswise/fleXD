@@ -73,6 +73,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// For example, `properties` returns the properties of the selected class scope,
 /// while `allProperties` contains one array per class in the hierarchy.
 @property (nonatomic) NSInteger classScope;
+
+/// When YES, temporarily overrides the "hide private / backing" preferences
+/// so that all metadata rows are shown for the current class scope.
+/// Useful when inspecting UIKit classes where many methods are hidden by default.
+@property (nonatomic) BOOL forceShowHidden;
+
 @property (nonatomic, readonly) NSArray<NSArray<FLEXProperty *> *> *allProperties;
 @property (nonatomic, readonly) NSArray<FLEXProperty *> *properties;
 @property (nonatomic, readonly) NSArray<NSArray<FLEXProperty *> *> *allClassProperties;

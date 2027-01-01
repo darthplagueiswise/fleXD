@@ -133,9 +133,16 @@
     }];
 
     // ... button for extra options
-    [self addToolbarItems:@[[UIBarButtonItem
-        flex_itemWithImage:FLEXResources.moreIcon target:self action:@selector(moreButtonPressed:)
-    ]]];
+    [self addToolbarItems:@[
+        [UIBarButtonItem
+            flex_itemWithImage:FLEXResources.moreIcon target:self action:@selector(moreButtonPressed:)
+        ],
+        [UIBarButtonItem
+            flex_itemWithTitle:@"Show Hidden"
+            target:self
+            action:@selector(toggleShowHiddenPressed:)
+        ]
+    ]];
 
     // Swipe gestures to swipe between classes in the hierarchy
     UISwipeGestureRecognizer *leftSwipe = [[UISwipeGestureRecognizer alloc]
@@ -265,6 +272,12 @@
         });
         make.button(@"Cancel").cancelStyle();
     } showFrom:self source:sender];
+}
+
+- (void)toggleShowHiddenPressed:(UIBarButtonItem *)sender {
+    self.explorer.forceShowHidden = !self.explorer.forceShowHidden;
+    sender.title = self.explorer.forceShowHidden ? @"Hide Hidden" : @"Show Hidden";
+    [self fullyReloadData];
 }
 
 
