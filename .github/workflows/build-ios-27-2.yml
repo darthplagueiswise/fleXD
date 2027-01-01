@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: flexd-sdk-27-2-${{ github.ref }}-${{ inputs.native_xcode || false }}
+  group: flexd-sdk-27-2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
