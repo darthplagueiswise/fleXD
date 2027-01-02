@@ -48,13 +48,18 @@
 #import "FLEXColor.h"
 #import "NSUserDefaults+FLEX.h"
 
+@protocol FLEXMetadataReloading <NSObject>
+- (void)fullyReloadData;
+@end
+
 @interface FLEXMetadataSection ()
 @property (nonatomic, readonly) FLEXObjectExplorer *explorer;
 /// Filtered
 @property (nonatomic, copy) NSArray<id<FLEXRuntimeMetadata>> *metadata;
 /// Unfiltered
 @property (nonatomic, copy) NSArray<id<FLEXRuntimeMetadata>> *allMetadata;
-/// Rows that exist on the class but are filtered out. Shown greyed, informational.
+/// Keep the unsearched and searched lists separate for both kinds of rows.
+@property (nonatomic, copy) NSArray<id<FLEXRuntimeMetadata>> *allHiddenMetadata;
 @property (nonatomic, copy) NSArray<id<FLEXRuntimeMetadata>> *hiddenMetadata;
 @end
 
@@ -80,9 +85,56 @@
 
 #pragma mark - Private
 
+// Both lists are snapshots of the current scope. A text search should not
+// turn ordinary matches into hidden rows.
+- (NSString *)kindKey {
+    switch (self.metadataKind) {
+        case FLEXMetadataKindProperties: return @"properties";
+        case FLEXMetadataKindClassProperties: return @"classProperties";
+        case FLEXMetadataKindIvars: return @"ivars";
+        case FLEXMetadataKindMethods: return @"methods";
+        case FLEXMetadataKindClassMethods: return @"classMethods";
+        default: return nil;
+    }
+}
+
+- (NSArray<id<FLEXRuntimeMetadata>> *)computeHiddenMetadata {
+    NSString *kind = self.kindKey;
+    if (!kind || !NSUserDefaults.standardUserDefaults.flex_explorerShowsHiddenMetadata) {
+        return @[];
+    }
+
+    NSMutableSet<NSString *> *seen = [NSMutableSet setWithSet:self.excludedMetadata ?: [NSSet set]];
+    for (id<FLEXRuntimeMetadata> entry in self.allMetadata) {
+        if (entry.name.length) [seen addObject:entry.name];
+    }
+
+    NSMutableArray *rows = [NSMutableArray array];
+    for (id<FLEXRuntimeMetadata> entry in [self.explorer rawMetadataForCurrentScopeKind:kind]) {
+        NSString *name = entry.name;
+        if (!name.length || [seen containsObject:name]) continue;
+        [seen addObject:name];
+        [rows addObject:entry];
+    }
+    return rows.copy;
+}
+
+- (BOOL)isHiddenRow:(NSInteger)row {
+    if (row < 0 || (NSUInteger)row < self.metadata.count) return NO;
+    return (NSUInteger)row - self.metadata.count < self.hiddenMetadata.count;
+}
+
+- (id<FLEXRuntimeMetadata>)metadataForRow:(NSInteger)row {
+    if (row < 0) return nil;
+    NSUInteger index = (NSUInteger)row;
+    if (index < self.metadata.count) return self.metadata[index];
+    index -= self.metadata.count;
+    return index < self.hiddenMetadata.count ? self.hiddenMetadata[index] : nil;
+}
+
 - (NSString *)titleWithBaseName:(NSString *)baseName {
-    unsigned long totalCount = self.allMetadata.count;
-    unsigned long filteredCount = self.metadata.count;
+    unsigned long totalCount = self.allMetadata.count + self.allHiddenMetadata.count;
+    unsigned long filteredCount = self.metadata.count + self.hiddenMetadata.count;
 
     if (totalCount == filteredCount) {
         return [baseName stringByAppendingFormat:@" (%lu)", totalCount];
@@ -92,7 +144,8 @@
 }
 
 - (UITableViewCellAccessoryType)accessoryTypeForRow:(NSInteger)row {
-    return [self.metadata[row] suggestedAccessoryTypeWithTarget:self.explorer.object];
+    if ([self isHiddenRow:row]) return UITableViewCellAccessoryNone;
+    return [[self metadataForRow:row] suggestedAccessoryTypeWithTarget:self.explorer.object];
 }
 
 #pragma mark - Public
@@ -106,12 +159,12 @@
 
 - (NSString *)titleForRow:(NSInteger)row {
     if ([self isHiddenRow:row]) return [[self metadataForRow:row] name];
-    return [self.metadata[row] description];
+    return [[self metadataForRow:row] description];
 }
 
 - (NSString *)subtitleForRow:(NSInteger)row {
     if ([self isHiddenRow:row]) return @"hidden • tap to show";
-    return [self.metadata[row] previewWithTarget:self.explorer.object];
+    return [[self metadataForRow:row] previewWithTarget:self.explorer.object];
 }
 
 - (NSString *)title {
@@ -144,7 +197,11 @@
 
     if (!self.filterText.length) {
         self.metadata = self.allMetadata;
+        self.hiddenMetadata = self.allHiddenMetadata;
     } else {
+        self.hiddenMetadata = [self.allHiddenMetadata flex_filtered:^BOOL(id<FLEXRuntimeMetadata> obj, NSUInteger idx) {
+            return [obj.name localizedCaseInsensitiveContainsString:self.filterText];
+        }];
         self.metadata = [self.allMetadata flex_filtered:^BOOL(id<FLEXRuntimeMetadata> obj, NSUInteger idx) {
             return [obj.description localizedCaseInsensitiveContainsString:self.filterText];
         }];
@@ -193,13 +250,14 @@
 
     // Rows that exist on this class but are not in the visible list.
     // Informational only: shown greyed so the user can see what is hidden.
-    self.hiddenMetadata = [self computeHiddenMetadata];
+    self.allHiddenMetadata = [self computeHiddenMetadata];
 
     // Re-filter data
     self.filterText = self.filterText;
 }
 
 - (BOOL)canSelectRow:(NSInteger)row {
+    if (![self metadataForRow:row]) return NO;
     if ([self isHiddenRow:row]) return YES;
     UITableViewCellAccessoryType accessory = [self accessoryTypeForRow:row];
     return accessory == UITableViewCellAccessoryDisclosureIndicator ||
@@ -214,6 +272,7 @@
     NSString *kind = [self kindKey];
     if (!name.length || !kind) return nil;
 
+    if ((NSUInteger)self.explorer.classScope >= self.explorer.classHierarchyClasses.count) return nil;
     Class cls = self.explorer.classHierarchyClasses[self.explorer.classScope];
     NSString *key = [NSString stringWithFormat:@"%@|%@|%@", NSStringFromClass(cls), kind, name];
     NSMutableSet *set = [NSUserDefaults.standardUserDefaults.flex_promotedMetadata mutableCopy] ?: [NSMutableSet set];
@@ -223,19 +282,19 @@
     // Promote only. The row becomes a normal row on reload; we do not push a VC here.
     return ^(UIViewController *host) {
         if ([host respondsToSelector:@selector(fullyReloadData)]) {
-            [host performSelector:@selector(fullyReloadData)];
+            [(id<FLEXMetadataReloading>)host fullyReloadData];
         }
     };
 }
 
 - (NSString *)reuseIdentifierForRow:(NSInteger)row {
     if ([self isHiddenRow:row]) return kFLEXCodeFontCell;
-    return [self.metadata[row] reuseIdentifierWithTarget:self.explorer.object] ?: kFLEXCodeFontCell;
+    return [[self metadataForRow:row] reuseIdentifierWithTarget:self.explorer.object] ?: kFLEXCodeFontCell;
 }
 
 - (UIViewController *)viewControllerToPushForRow:(NSInteger)row {
     if ([self isHiddenRow:row]) return nil;
-    return [self.metadata[row] viewerWithTarget:self.explorer.object];
+    return [[self metadataForRow:row] viewerWithTarget:self.explorer.object];
 }
 
 - (void (^)(__kindof UIViewController *))didPressInfoButtonAction:(NSInteger)row {
@@ -245,6 +304,7 @@
 }
 
 - (UIViewController *)editorForRow:(NSInteger)row {
+    if ((NSUInteger)row >= self.metadata.count) return nil;
     return [self.metadata[row] editorWithTarget:self.explorer.object section:self];
 }
 
@@ -263,8 +323,8 @@
         return;
     }
     cell.titleLabel.textColor = FLEXColor.primaryTextColor;
+    cell.subtitleLabel.textColor = FLEXColor.deemphasizedTextColor;
 
-    
     id target = self.explorer.object;
     Class cls = nil;
     SEL sel = nil;
@@ -351,10 +411,12 @@
 }
 
 - (NSString *)menuSubtitleForRow:(NSInteger)row {
-    return [self.metadata[row] contextualSubtitleWithTarget:self.explorer.object];
+    if ([self isHiddenRow:row]) return @"";
+    return [[self metadataForRow:row] contextualSubtitleWithTarget:self.explorer.object];
 }
 
 - (NSArray<UIMenuElement *> *)menuItemsForRow:(NSInteger)row sender:(UIViewController *)sender {
+    if ((NSUInteger)row >= self.metadata.count) return @[];
     NSArray<UIMenuElement *> *existingItems = [super menuItemsForRow:row sender:sender];
 
     // These two metadata kinds don't any of the additional options below
@@ -415,6 +477,7 @@
 }
 
 - (NSArray<NSString *> *)copyMenuItemsForRow:(NSInteger)row {
+    if ((NSUInteger)row >= self.metadata.count) return @[];
     return [self.metadata[row] copiableMetadataWithTarget:self.explorer.object];
 }
 
