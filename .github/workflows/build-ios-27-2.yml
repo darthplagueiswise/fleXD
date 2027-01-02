@@ -22,7 +22,10 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # Standard Apple Silicon for normal pushes. The retry uses an independent
+    # Intel host pool. ARCHS=arm64 below fixes the iPhone output on either host.
+    # A push tagged [macos-26-intel] can select that pool immediately.
+    runs-on: ${{ (github.run_attempt == '2' || contains(github.event.head_commit.message, '[macos-26-intel]')) && 'macos-26-intel' || 'macos-latest' }}
     timeout-minutes: 20
     env:
       SDK_NAME: iPhoneOS27.2.sdk
