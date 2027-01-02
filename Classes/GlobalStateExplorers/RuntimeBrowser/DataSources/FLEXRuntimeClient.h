@@ -73,7 +73,7 @@
                                       inBundles:(NSMutableArray<NSString *> *)bundlePaths;
 /// @return A list of lists of `FLEXMethods` where
 /// each list corresponds to one of the given classes
-- (NSArray<NSMutableArray<FLEXMethod *> *> *)methodsForToken:(FLEXSearchToken *)token
+- (NSArray<NSArray<FLEXMethod *> *> *)methodsForToken:(FLEXSearchToken *)token
                                                     instance:(NSNumber *)onlyInstanceMethods
                                                    inClasses:(NSArray<NSString *> *)classes;
 

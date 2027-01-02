@@ -31,7 +31,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// All currently saved override keys (format: ClassName-selector or ClassName+selector).
 + (NSArray<NSString *> *)allOverrideKeys;
 
-/// Remove every override and clear the store.
+/// Remove a saved record by key, even if the class is no longer loaded.
++ (BOOL)removeSavedOverrideForKey:(NSString *)key;
+
+/// Clear the saved records. Live overrides expire at relaunch.
 + (void)clearAll;
 
 @end

@@ -90,11 +90,21 @@ static FLEXRuntimeController *controller = nil;
 + (NSArray<NSArray<FLEXMethod *> *> *)methodsForToken:(FLEXSearchToken *)token
                          instance:(NSNumber *)inst
                         inClasses:(NSArray<NSString*> *)classes {
-    return [FLEXRuntimeClient.runtime
-        methodsForToken:token
-        instance:inst
-        inClasses:classes
+    NSArray<NSArray<FLEXMethod *> *> *results = [FLEXRuntimeClient.runtime
+        methodsForToken:token instance:inst inClasses:classes
     ];
+    NSMutableArray<NSArray<FLEXMethod *> *> *sorted = [NSMutableArray arrayWithCapacity:results.count];
+    for (NSArray<FLEXMethod *> *methods in results) {
+        [sorted addObject:[methods sortedArrayUsingComparator:^NSComparisonResult(FLEXMethod *first, FLEXMethod *second) {
+            NSComparisonResult order = [first.selectorString caseInsensitiveCompare:second.selectorString];
+            if (order == NSOrderedSame && first.isInstanceMethod != second.isInstanceMethod) {
+                return first.isInstanceMethod ? NSOrderedAscending : NSOrderedDescending;
+            }
+            return order;
+        }]];
+    }
+
+    return sorted.copy;
 }
 
 + (NSMutableArray<NSString *> *)classesForKeyPath:(FLEXRuntimeKeyPath *)keyPath {
@@ -186,29 +196,19 @@ static FLEXRuntimeController *controller = nil;
     return classes;
 }
 
-- (NSArray<NSMutableArray<FLEXMethod *> *> *)methodsForKeyPath:(FLEXRuntimeKeyPath *)keyPath {
-    // Only cache if no wildcard, but check cache anyway bc I'm lazy
-    NSArray<NSMutableArray *> *cached = [self.methodsCache objectForKey:keyPath];
+- (NSArray<NSArray<FLEXMethod *> *> *)methodsForKeyPath:(FLEXRuntimeKeyPath *)keyPath {
+    NSArray<NSArray<FLEXMethod *> *> *cached = [self.methodsCache objectForKey:keyPath];
     if (cached) {
         return cached;
     }
 
-    NSArray<NSString *> *classes = [self classesForKeyPath:keyPath];
-    NSArray<NSMutableArray<FLEXMethod *> *> *methodLists = [FLEXRuntimeClient.runtime
+    NSArray<NSArray<FLEXMethod *> *> *methodLists = [FLEXRuntimeController
         methodsForToken:keyPath.methodKey
         instance:keyPath.instanceMethods
-        inClasses:classes
+        inClasses:[self classesForKeyPath:keyPath]
     ];
 
-    for (NSMutableArray<FLEXMethod *> *methods in methodLists) {
-        [methods sortUsingComparator:^NSComparisonResult(FLEXMethod *m1, FLEXMethod *m2) {
-            return [m1.description caseInsensitiveCompare:m2.description];
-        }];
-    }
-
-    // Only cache if no wildcard, otherwise the cache could grow very large
-    if (keyPath.bundleKey.isAbsolute &&
-        keyPath.classKey.isAbsolute) {
+    if (keyPath.bundleKey.isAbsolute && keyPath.classKey.isAbsolute) {
         [self.methodsCache setObject:methodLists forKey:keyPath];
     }
 

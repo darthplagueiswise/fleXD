@@ -46,6 +46,9 @@
 @interface FLEXKeyPathSearchController ()
 @property (nonatomic, readonly, weak) id<FLEXKeyPathSearchControllerDelegate> delegate;
 @property (nonatomic) NSTimer *timer;
+@property (nonatomic) NSOperationQueue *searchQueue;
+@property (nonatomic) NSUInteger searchGeneration;
+@property (nonatomic) FLEXRuntimeKeyPath *displayedKeyPath;
 /// If \c keyPath is \c nil or if it only has a \c bundleKey, this is
 /// a list of bundle key path components like \c UICatalog or \c UIKit\.framework
 /// If \c keyPath has more than a \c bundleKey then it is a list of class names.
@@ -74,6 +77,10 @@
     FLEXKeyPathSearchController *controller = [self new];
     controller->_bundlesOrClasses = [FLEXRuntimeController allBundleNames];
     controller->_delegate         = delegate;
+    controller.searchQueue = [NSOperationQueue new];
+    controller.searchQueue.name = @"com.flipboard.FLEX.runtime-search";
+    controller.searchQueue.maxConcurrentOperationCount = 1;
+    controller.searchQueue.qualityOfService = NSQualityOfServiceUserInitiated;
     controller->_emptySuggestion  = NSBundle.mainBundle.executablePath.lastPathComponent;
 
     NSParameterAssert(delegate.tableView);
@@ -122,7 +129,7 @@
 #pragma mark Key path stuff
 
 - (void)didSelectKeyPathOption:(NSString *)text {
-    [_timer invalidate]; // Still might be waiting to refresh when method is selected
+    [_timer invalidate];
 
     // Change "Bundle.fooba" to "Bundle.foobar."
     NSString *orig = self.delegate.searchController.searchBar.text;
@@ -136,17 +143,13 @@
         [self didSelectAbsoluteClass:text];
     } else {
         self.classes = nil;
-        self.filteredClasses = nil;
     }
 
     [self updateTable];
 }
 
 - (void)didSelectAbsoluteClass:(NSString *)name {
-    self.classes          = [self classesOf:name];
-    self.filteredClasses  = self.classes;
-    self.bundlesOrClasses = nil;
-    self.classesToMethods = nil;
+    self.classes = [self classesOf:name];
 }
 
 - (void)didPressButton:(NSString *)text insertInto:(UISearchBar *)searchBar {
@@ -188,71 +191,55 @@
 #pragma mark - Filtering + UISearchBarDelegate
 
 - (void)updateTable {
-    // Compute the method, class, or bundle lists on a background thread
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
-        if (self.classes) {
-            // Here, our class key is 'absolute'; .classes is a list of superclasses
-            // and we want to show the methods for those classes specifically
-            // TODO: add caching to this somehow
-            NSMutableArray *methods = [FLEXRuntimeController
-                methodsForToken:self.keyPath.methodKey
-                instance:self.keyPath.instanceMethods
-                inClasses:self.classes
-            ].mutableCopy;
+    [self.searchQueue cancelAllOperations];
+    NSUInteger generation = ++self.searchGeneration;
+    FLEXRuntimeKeyPath *keyPath = self.keyPath;
+    NSArray<NSString *> *hierarchy = self.classes.copy;
+    __weak typeof(self) weakSelf = self;
 
-            // Remove classes without results if we're searching for a method
-            //
-            // Note: this will remove classes without any methods or overrides
-            // even if the query doesn't specify a method, like `*.*.`
-            if (self.keyPath.methodKey) {
-                [self setNonEmptyMethodLists:methods withClasses:self.classes.mutableCopy];
-            } else {
-                self.filteredClasses = self.classes;
-            }
-        }
-        else {
-            FLEXRuntimeKeyPath *keyPath = self.keyPath;
-            NSArray *models = [FLEXRuntimeController dataForKeyPath:keyPath];
-            if (keyPath.methodKey) { // We're looking at methods
-                self.bundlesOrClasses = nil;
+    [self.searchQueue addOperationWithBlock:^{
+        NSArray<NSString *> *names = nil;
+        NSArray<NSString *> *matchedClasses = nil;
+        NSArray<NSArray<FLEXMethod *> *> *matchedMethods = nil;
 
-                NSMutableArray *methods = models.mutableCopy;
-                NSMutableArray<NSString *> *classes = [
-                    FLEXRuntimeController classesForKeyPath:keyPath
-                ];
-                self.classes = classes;
-                [self setNonEmptyMethodLists:methods withClasses:classes];
-            } else { // We're looking at bundles or classes
-                self.bundlesOrClasses = models;
-                self.classesToMethods = nil;
-            }
+        if (keyPath.methodKey) {
+            NSArray<NSString *> *classes = hierarchy ?: [FLEXRuntimeController classesForKeyPath:keyPath];
+            NSArray<NSArray<FLEXMethod *> *> *results = [FLEXRuntimeController
+                methodsForToken:keyPath.methodKey instance:keyPath.instanceMethods inClasses:classes
+            ];
+            NSMutableArray<NSString *> *classRows = [NSMutableArray new];
+            NSMutableArray<NSArray<FLEXMethod *> *> *methodRows = [NSMutableArray new];
+            [results enumerateObjectsUsingBlock:^(NSArray<FLEXMethod *> *methods, NSUInteger idx, BOOL *stop) {
+                if (idx < classes.count && methods.count) {
+                    [classRows addObject:classes[idx]];
+                    [methodRows addObject:methods];
+                }
+            }];
+            matchedClasses = classRows.copy;
+            matchedMethods = methodRows.copy;
+        } else {
+            names = [[FLEXRuntimeController dataForKeyPath:keyPath] copy];
         }
 
-        // Finally, reload the table on the main thread
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self updateToolbarButtons];
-            [self.delegate.tableView reloadData];
+            FLEXKeyPathSearchController *controller = weakSelf;
+            if (!controller || controller.searchGeneration != generation) {
+                return;
+            }
+
+            controller.displayedKeyPath = keyPath;
+            controller.bundlesOrClasses = names;
+            controller.filteredClasses = matchedClasses;
+            controller.classesToMethods = matchedMethods;
+            [controller updateToolbarButtons];
+            [controller.delegate.tableView reloadData];
         });
-    });
+    }];
 }
 
 - (void)updateToolbarButtons {
     // Update toolbar buttons
     [self.toolbar setKeyPath:self.keyPath suggestions:self.suggestions];
-}
-
-/// Assign assign .filteredClasses and .classesToMethods after removing empty sections
-- (void)setNonEmptyMethodLists:(NSMutableArray<NSArray<FLEXMethod *> *> *)methods
-                   withClasses:(NSMutableArray<NSString *> *)classes {
-    // Remove sections with no methods
-    NSIndexSet *allEmpty = [methods indexesOfObjectsPassingTest:^BOOL(NSArray *list, NSUInteger idx, BOOL *stop) {
-        return list.count == 0;
-    }];
-    [methods removeObjectsAtIndexes:allEmpty];
-    [classes removeObjectsAtIndexes:allEmpty];
-
-    self.filteredClasses = classes;
-    self.classesToMethods = methods;
 }
 
 - (BOOL)searchBar:(UISearchBar *)searchBar shouldChangeTextInRange:(NSRange)range replacementText:(NSString *)text {
@@ -270,7 +257,14 @@
     // Actually parse input
     @try {
         text = [searchBar.text stringByReplacingCharactersInRange:range withString:text] ?: text;
-        self.keyPath = [FLEXRuntimeKeyPathTokenizer tokenizeString:text];
+        FLEXRuntimeKeyPath *nextKeyPath = [FLEXRuntimeKeyPathTokenizer tokenizeString:text];
+        if (!nextKeyPath.methodKey ||
+            ![nextKeyPath.classKey.string isEqualToString:self.keyPath.classKey.string] ||
+            nextKeyPath.classKey.options != self.keyPath.classKey.options ||
+            ![nextKeyPath.bundleKey.description isEqualToString:self.keyPath.bundleKey.description]) {
+            self.classes = nil;
+        }
+        self.keyPath = nextKeyPath;
         if (self.keyPath.classKey.isAbsolute && terminatedToken) {
             [self didSelectAbsoluteClass:self.keyPath.classKey.string];
         }
@@ -283,32 +277,28 @@
 
 - (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
     [_timer invalidate];
+    [self.searchQueue cancelAllOperations];
+    ++self.searchGeneration;
 
-    // Schedule update timer
     if (searchText.length) {
-        if (!self.keyPath.methodKey) {
-            self.classes = nil;
-            self.filteredClasses = nil;
-        }
-
+        __weak typeof(self) weakSelf = self;
         self.timer = [NSTimer flex_fireSecondsFromNow:0.15 block:^{
-            [self updateTable];
+            [weakSelf updateTable];
         }];
-    }
-    // ... or remove all rows
-    else {
-        _bundlesOrClasses = [FLEXRuntimeController allBundleNames];
-        _classesToMethods = nil;
-        _classes = nil;
-        _keyPath = nil;
+    } else {
+        self.keyPath = nil;
+        self.displayedKeyPath = nil;
+        self.bundlesOrClasses = [FLEXRuntimeController allBundleNames];
+        self.classes = nil;
+        self.filteredClasses = nil;
+        self.classesToMethods = nil;
         [self updateToolbarButtons];
         [self.delegate.tableView reloadData];
     }
 }
 
 - (void)searchBarCancelButtonClicked:(UISearchBar *)searchBar {
-    self.keyPath = FLEXRuntimeKeyPath.empty;
-    [self updateTable];
+    [self searchBar:searchBar textDidChange:@""];
 }
 
 /// Restore key path when going "back" and activating search bar again
@@ -338,7 +328,7 @@
         cell.accessoryType        = UITableViewCellAccessoryDetailButton;
         cell.textLabel.text       = self.bundlesOrClasses[indexPath.row];
         cell.detailTextLabel.text = nil;
-        if (self.keyPath.classKey) {
+        if (self.displayedKeyPath.classKey) {
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
     }
@@ -374,11 +364,11 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (self.filteredClasses || self.keyPath.methodKey) {
+    if (self.filteredClasses || self.displayedKeyPath.methodKey) {
         return @" ";
     } else if (self.bundlesOrClasses) {
         NSInteger count = self.bundlesOrClasses.count;
-        if (self.keyPath.classKey) {
+        if (self.displayedKeyPath.classKey) {
             return FLEXPluralString(count, @"classes", @"class");
         } else {
             return FLEXPluralString(count, @"bundles", @"bundle");
@@ -389,7 +379,7 @@
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    if (self.filteredClasses || self.keyPath.methodKey) {
+    if (self.filteredClasses || self.displayedKeyPath.methodKey) {
         if (section == 0) {
             return 55;
         }
@@ -405,7 +395,7 @@
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     if (self.bundlesOrClasses) {
         NSString *bundleSuffixOrClass = self.bundlesOrClasses[indexPath.row];
-        if (self.keyPath.classKey) {
+        if (self.displayedKeyPath.classKey) {
             NSParameterAssert(NSClassFromString(bundleSuffixOrClass));
             [self.delegate didSelectClass:NSClassFromString(bundleSuffixOrClass)];
         } else {

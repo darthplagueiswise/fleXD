@@ -340,7 +340,7 @@ static inline NSString * TBWildcardMap(NSString *token, NSString *candidate, TBW
     }
 }
 
-- (NSArray<NSMutableArray<FLEXMethod *> *> *)methodsForToken:(FLEXSearchToken *)token
+- (NSArray<NSArray<FLEXMethod *> *> *)methodsForToken:(FLEXSearchToken *)token
                                                     instance:(NSNumber *)checkInstance
                                                    inClasses:(NSArray<NSString *> *)classes {
     if (classes.count) {
@@ -352,23 +352,22 @@ static inline NSString * TBWildcardMap(NSString *token, NSString *candidate, TBW
             // In practice I don't think this case is ever used with methods,
             // since they will always have a suffix wildcard at the end
             case TBWildcardOptionsNone: {
-                SEL sel = (SEL)selector.UTF8String;
-                return @[[classes flex_mapped:^id(NSString *name, NSUInteger idx) {
+                SEL sel = NSSelectorFromString(selector);
+                return [classes flex_mapped:^NSArray *(NSString *name, NSUInteger idx) {
                     Class cls = NSClassFromString(name);
-                    // Use metaclass if not instance
                     if (!instance) {
                         cls = object_getClass(cls);
                     }
 
-                    // Method is absolute
-                    return [FLEXMethod selector:sel class:cls];
-                }]];
+                    FLEXMethod *method = cls && sel ? [FLEXMethod selector:sel class:cls] : nil;
+                    return method ? @[method] : @[];
+                }];
             }
             case TBWildcardOptionsAny: {
                 return [classes flex_mapped:^NSArray *(NSString *name, NSUInteger idx) {
                     // Any means `instance` was not specified
                     Class cls = NSClassFromString(name);
-                    return [cls flex_allMethods];
+                    return [cls flex_allMethods] ?: @[];
                 }];
             }
             default: {
@@ -384,7 +383,7 @@ static inline NSString * TBWildcardMap(NSString *token, NSString *candidate, TBW
                                 return method;
                             }
                             return nil;
-                        }];
+                        }] ?: @[];
                     }];
                 }
                 // Only "if method ends with with selector"
@@ -398,7 +397,7 @@ static inline NSString * TBWildcardMap(NSString *token, NSString *candidate, TBW
                                 return method;
                             }
                             return nil;
-                        }];
+                        }] ?: @[];
                     }];
                 }
                 // Only "if method starts with with selector"
@@ -411,9 +410,9 @@ static inline NSString * TBWildcardMap(NSString *token, NSString *candidate, TBW
                         // Case like "Bundle.class.-" where we want "-" to match anything
                         if (!selector.length) {
                             if (instance) {
-                                return [cls flex_allInstanceMethods];
+                                return [cls flex_allInstanceMethods] ?: @[];
                             } else {
-                                return [cls flex_allClassMethods];
+                                return [cls flex_allClassMethods] ?: @[];
                             }
                         }
 
@@ -426,9 +425,9 @@ static inline NSString * TBWildcardMap(NSString *token, NSString *candidate, TBW
                         };
 
                         if (instance) {
-                            return [[cls flex_allInstanceMethods] flex_mapped:mapping];
+                            return [[cls flex_allInstanceMethods] flex_mapped:mapping] ?: @[];
                         } else {
-                            return [[cls flex_allClassMethods] flex_mapped:mapping];
+                            return [[cls flex_allClassMethods] flex_mapped:mapping] ?: @[];
                         }
                     }];
                 }

@@ -119,7 +119,18 @@ static NSString *FLEXOverrideKey(Class cls, SEL sel, BOOL isInstance) {
 }
 
 + (NSArray<NSString *> *)allOverrideKeys {
-    return [self storedOverrides].allKeys;
+    return [[self storedOverrides].allKeys sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+}
+
++ (BOOL)removeSavedOverrideForKey:(NSString *)key {
+    NSMutableDictionary *overrides = [self storedOverrides];
+    if (overrides[key] == nil) {
+        return NO;
+    }
+
+    [overrides removeObjectForKey:key];
+    [self saveOverrides:overrides];
+    return YES;
 }
 
 + (void)clearAll {
