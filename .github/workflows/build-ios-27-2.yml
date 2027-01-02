@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       native_xcode:
-        description: Use the Xcode 27.2 image instead of a separately pinned SDK
+        description: Prefer installed Xcode 27.2 when available, otherwise use the verified SDK
         type: boolean
         default: false
   push:
@@ -26,37 +26,67 @@ jobs:
     timeout-minutes: 20
     env:
       SDK_NAME: iPhoneOS27.2.sdk
+      SDK_SHA256: 5423a4ea3bf33a215380cd9bab1819df2ddd6a0c522b3afeb0b86647934f4349
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           persist-credentials: false
 
-      - name: Select Xcode 27.2
-        if: inputs.native_xcode
-        run: echo 'DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer' >> "$GITHUB_ENV"
+      - name: Resolve the toolchain and check installed SDKs
+        id: sdk
+        shell: bash
+        env:
+          PREFER_NATIVE: ${{ inputs.native_xcode || false }}
+        run: |
+          set -euo pipefail
+          echo "Runner: $RUNNER_OS $RUNNER_ARCH, image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          if [[ "$PREFER_NATIVE" == true ]]; then
+            preferred=/Applications/Xcode_27.2.app/Contents/Developer
+            if [[ -x "$preferred/usr/bin/xcodebuild" ]] &&
+               [[ "$(DEVELOPER_DIR="$preferred" xcrun --sdk iphoneos --show-sdk-version 2>/dev/null || true)" == 27.2 ]]; then
+              export DEVELOPER_DIR="$preferred"
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+            else
+              echo "::notice::Xcode 27.2 is unavailable on this image. Using the default Xcode with SDK 27.2."
+            fi
+          fi
+          xcodebuild -version
+          if [[ "$(xcrun --sdk iphoneos27.2 --show-sdk-version 2>/dev/null || true)" == 27.2 ]]; then
+            echo 'installed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'installed=false' >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Checkout pinned iOS SDK
-        if: ${{ !inputs.native_xcode }}
-        uses: actions/checkout@v6
+      - name: Cache the unmodified iOS SDK archive
+        if: steps.sdk.outputs.installed == 'false'
+        uses: actions/cache@v4
         with:
-          repository: xybp888/iOS-SDKs
-          ref: 4a48e5409f8ea6ac422c44d91b86fa0f8ae010ff
-          sparse-checkout: iPhoneOS27.2.sdk
-          path: .sdk
-          persist-credentials: false
+          path: ${{ runner.temp }}/iphoneos-27.2.zip
+          key: iphoneos27.2-zip-${{ env.SDK_SHA256 }}
 
-      - name: Prepare ARM64 text stubs for the Xcode 26 linker
-        if: ${{ !inputs.native_xcode }}
+      - name: Fetch and verify iOS SDK 27.2
+        if: steps.sdk.outputs.installed == 'false'
         shell: bash
         run: |
           set -euo pipefail
-          # Only touch the temporary sparse checkout, never an installed SDK.
-          # ld on Xcode 26 cannot parse the unrelated arm64e.x1 target.
-          python3 - <<'PY'
+          zip="$RUNNER_TEMP/iphoneos-27.2.zip"
+          verify() { echo "$SDK_SHA256  $zip" | shasum -a 256 -c -; }
+          if [[ ! -f "$zip" ]] || ! verify; then
+            curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+              "https://github.com/xybp888/iOS-SDKs/releases/download/iOS27.2-SDKs/$SDK_NAME.zip" -o "$zip"
+            verify
+          fi
+          mkdir -p "$RUNNER_TEMP/sdk"
+          unzip -q "$zip" -d "$RUNNER_TEMP/sdk"
+          sdk="$RUNNER_TEMP/sdk/$SDK_NAME"
+          test "$(plutil -extract CanonicalName raw -o - "$sdk/SDKSettings.json")" = iphoneos27.2
+          # Xcode 26 cannot parse the arm64e.x1 target. Retain every arm64 symbol.
+          if [[ "$(xcodebuild -version | awk '/^Xcode /{print int($2)}')" == 26 ]]; then
+            python3 - "$sdk" <<'PY'
           from pathlib import Path
-          import os
-          root = Path(".sdk", os.environ["SDK_NAME"]).resolve(strict=True)
+          import sys
+          root = Path(sys.argv[1]).resolve(strict=True)
           changes = 0
           for f in root.rglob("*.tbd"):
               if f.is_symlink() or not f.resolve().is_relative_to(root):
@@ -65,27 +95,28 @@ jobs:
               trimmed = data.replace(b"arm64-ios, arm64e-ios, arm64e.x1-ios ]",
                                      b"arm64-ios, arm64e-ios ]")
               if trimmed != data:
+                  f.chmod(f.stat().st_mode | 0o200)
                   f.write_bytes(trimmed)
                   changes += 1
           print(f"Prepared {changes} TAPI stubs for arm64")
           PY
+          fi
+          dest="$(xcrun --sdk iphoneos --show-sdk-platform-path)/Developer/SDKs/$SDK_NAME"
+          sudo ln -s "$sdk" "$dest"
+          echo "TEMP_SDK_LINK=$dest" >> "$GITHUB_ENV"
 
       - name: Verify iPhoneOS SDK
         shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -version
-          if [[ -d ".sdk/$SDK_NAME" ]]; then
-            sdk="$(xcrun --sdk iphoneos --show-sdk-platform-path)/Developer/SDKs/$SDK_NAME"
-            if [[ ! -e "$sdk" ]]; then
-              sudo ln -s "$GITHUB_WORKSPACE/.sdk/$SDK_NAME" "$sdk"
-            fi
-          else
-            sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-          fi
-          test "$(plutil -extract CanonicalName raw -o - "$sdk/SDKSettings.json")" = iphoneos27.2
-          echo "Building with $sdk"
-          xcodebuild -showsdks | grep iphoneos27.2
+          xcrun --no-cache --sdk iphoneos27.2 --show-sdk-path
+          test "$(xcrun --no-cache --sdk iphoneos27.2 --show-sdk-version)" = 27.2
+          xcodebuild -showsdks | grep -F iphoneos27.2
+          {
+            echo "### $GITHUB_REF_NAME • $RUNNER_ARCH • ${ImageOS:-macOS}"
+            xcodebuild -version
+            echo "iOS SDK $(xcrun --sdk iphoneos27.2 --show-sdk-version)"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build the development framework for iPhone
         shell: bash
@@ -140,3 +171,12 @@ jobs:
           path: ${{ runner.temp }}/flexd-output/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Detach the temporary SDK
+        if: always() && env.TEMP_SDK_LINK != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -L "$TEMP_SDK_LINK" && "$(readlink "$TEMP_SDK_LINK")" == "$RUNNER_TEMP/sdk/$SDK_NAME" ]]; then
+            sudo unlink "$TEMP_SDK_LINK"
+          fi
